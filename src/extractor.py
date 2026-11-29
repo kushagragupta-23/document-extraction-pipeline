@@ -203,12 +203,25 @@ def benchmark_50(samples_path: Optional[Path] = None) -> dict[str, float]:
     first_pass_exact = 0
     final_exact = 0
     recovered_count = 0
+    field_hits = {
+        "invoice_id": 0,
+        "vendor": 0,
+        "issue_date": 0,
+        "currency": 0,
+        "subtotal": 0,
+        "tax": 0,
+        "total": 0,
+    }
 
     for row in rows:
         res = extract_with_retry(str(row["raw_text"]))
         gt = row["ground_truth"]
         if res.success and res.data is not None:
-            matched = res.data.model_dump() == gt
+            dumped = res.data.model_dump()
+            for field_name in field_hits:
+                if dumped.get(field_name) == gt.get(field_name):
+                    field_hits[field_name] += 1
+            matched = dumped == gt
             if matched:
                 final_exact += 1
                 if res.attempts == 1:
@@ -222,7 +235,67 @@ def benchmark_50(samples_path: Optional[Path] = None) -> dict[str, float]:
         "first_pass_accuracy": round(first_pass_exact / total, 4),
         "post_retry_accuracy": round(final_exact / total, 4),
         "recovered_by_retry": float(recovered_count),
+        "field_accuracy": {k: round(v / total, 4) for k, v in field_hits.items()},
     }
+
+
+class ContractSchema(BaseModel):
+    """Strict validated B2B contract metadata schema."""
+
+    contract_id: str = Field(min_length=3)
+    party_a: str = Field(min_length=2)
+    party_b: str = Field(min_length=2)
+    effective_date: str = Field(pattern=r"^\d{4}-\d{2}-\d{2}$")
+    term_months: int = Field(ge=1, le=120)
+    annual_value_usd: float = Field(ge=0.0)
+    auto_renewal: bool = True
+
+
+class ContractExtractionResult(BaseModel):
+    success: bool
+    attempts: int
+    recovered_via_retry: bool = False
+    data: Optional[ContractSchema] = None
+    errors: List[str] = Field(default_factory=list)
+
+
+def extract_contract_with_retry(raw_text: str, max_retries: int = 2) -> ContractExtractionResult:
+    """Extract and validate a contract, repairing OCR numbers and dates on retry."""
+
+    def grab(pattern: str) -> str:
+        m = re.search(pattern, raw_text, re.IGNORECASE | re.MULTILINE)
+        return m.group(1).strip() if m else ""
+
+    candidate: dict[str, object] = {
+        "contract_id": grab(r"Contract\s*(?:ID|No\.?|#)\s*[:\-]?\s*([A-Za-z0-9-]+)"),
+        "party_a": grab(r"Party\s*A\s*[:\-]\s*([^\n|]+)"),
+        "party_b": grab(r"Party\s*B\s*[:\-]\s*([^\n|]+)"),
+        "effective_date": grab(r"Effective\s*Date\s*[:\-]\s*([^\n|]+)"),
+        "term_months": grab(r"Term\s*(?:Months)?\s*[:\-]\s*([^\n|]+)"),
+        "annual_value_usd": grab(r"Annual\s*Value\s*[:\-]\s*([^\n|]+)"),
+        "auto_renewal": grab(r"Auto\s*Renewal\s*[:\-]\s*([^\n|]+)") or "true",
+    }
+    errors: list[str] = []
+    for attempt in range(1, max_retries + 2):
+        try:
+            validated = ContractSchema.model_validate(candidate)
+            return ContractExtractionResult(
+                success=True,
+                attempts=attempt,
+                recovered_via_retry=(attempt > 1),
+                data=validated,
+                errors=errors,
+            )
+        except ValidationError as exc:
+            errors.append(f"Attempt {attempt}: {exc.errors()[0]['msg']}")
+            if attempt > max_retries:
+                break
+            candidate["effective_date"] = _normalize_date(str(candidate["effective_date"]))
+            term_match = re.search(r"([0-9OoIl]+)", str(candidate["term_months"]))
+            candidate["term_months"] = _fix_ocr_number(term_match.group(1)) if term_match else "12"
+            candidate["annual_value_usd"] = _fix_ocr_number(str(candidate["annual_value_usd"]))
+            candidate["auto_renewal"] = str(candidate["auto_renewal"]).strip().lower() in {"true", "yes", "1"}
+    return ContractExtractionResult(success=False, attempts=max_retries + 1, errors=errors)
 
 
 class RawDocRequest(BaseModel):
@@ -260,8 +333,12 @@ def create_extraction_app() -> FastAPI:
     def list_dlq() -> list[DeadLetterRecord]:
         return dlq
 
+    @app.post("/extract/contract", response_model=ContractExtractionResult)
+    def extract_contract_doc(req: RawDocRequest) -> ContractExtractionResult:
+        return extract_contract_with_retry(req.raw_text)
+
     @app.get("/benchmark/50")
-    def run_benchmark() -> dict[str, float]:
+    def run_benchmark() -> dict[str, object]:
         sample_file = Path(__file__).resolve().parent / "samples" / "50_messy_samples.jsonl"
         return benchmark_50(sample_file)
 
@@ -274,21 +351,28 @@ def create_extraction_app() -> FastAPI:
 <body style="font-family:-apple-system,sans-serif;background:#020617;color:#f8fafc;margin:0;padding:32px;">
 <main style="max-width:860px;margin:auto;">
   <h1 style="margin:0 0 6px;">Messy Document Extraction &amp; Retry Pipeline</h1>
-  <p style="color:#94a3b8;margin-top:0;">Strict Pydantic schema + OCR repair retry loop + 50-sample benchmark.</p>
+  <p style="color:#94a3b8;margin-top:0;">Strict Pydantic schema + OCR repair retry loop + Dead-Letter Queue + 50-sample benchmark.</p>
   <textarea id="raw" rows="6" style="width:100%;box-sizing:border-box;padding:12px;border-radius:10px;border:1px solid #334155;background:#0f172a;color:#f8fafc;font-family:monospace;">Invoice No.: INV-2026-1005 | Vendor: Helios Security Labs
 Date: 06/06/2026 | Currency: usd
 Subtotal: $187.5O
 Tax: $33.75
 Total: $221.25</textarea>
-  <div style="display:flex;gap:10px;margin:12px 0;">
-    <button onclick="extractDoc()" style="padding:10px 16px;border:none;border-radius:8px;background:#38bdf8;color:#082f49;font-weight:700;cursor:pointer;">Extract + Retry</button>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;margin:12px 0;">
+    <button onclick="extractDoc()" style="padding:10px 16px;border:none;border-radius:8px;background:#38bdf8;color:#082f49;font-weight:700;cursor:pointer;">Extract Invoice + Retry</button>
+    <button onclick="extractContractDemo()" style="padding:10px 16px;border:1px solid #a855f7;border-radius:8px;background:#3b0764;color:#f3e8ff;font-weight:700;cursor:pointer;">Extract Contract Sample</button>
     <button onclick="bench50()" style="padding:10px 16px;border:none;border-radius:8px;background:#22c55e;color:#052e16;font-weight:700;cursor:pointer;">Run 50-Sample Benchmark</button>
   </div>
-  <pre id="out" style="background:#0f172a;padding:16px;border-radius:10px;border:1px solid #1e293b;overflow:auto;font-size:13px;">Click a button above...</pre>
+  <pre id="out" style="background:#0f172a;padding:16px;border-radius:10px;border:1px solid #1e293b;overflow:auto;white-space:pre-wrap;word-break:break-word;font-size:13px;">Click a button above...</pre>
 </main>
 <script>
 async function extractDoc(){
   const r = await fetch('/extract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({raw_text:raw.value})});
+  out.textContent = JSON.stringify(await r.json(), null, 2);
+}
+async function extractContractDemo(){
+  const sample = "Contract ID: MSA-2026-09 | Party A: Acme Corp | Party B: Helios AI\nEffective Date: 15/03/2026 | Term Months: 24 mos\nAnnual Value: $48,O00.00 | Auto Renewal: yes";
+  raw.value = sample;
+  const r = await fetch('/extract/contract',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({raw_text:sample})});
   out.textContent = JSON.stringify(await r.json(), null, 2);
 }
 async function bench50(){

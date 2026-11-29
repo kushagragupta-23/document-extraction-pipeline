@@ -30,3 +30,20 @@ def test_extract_endpoint() -> None:
     r = client.get("/benchmark/50")
     assert r.status_code == 200
     assert r.json()["post_retry_accuracy"] == 1.0
+    assert r.json()["field_accuracy"]["total"] == 1.0
+
+    contract_res = client.post(
+        "/extract/contract",
+        json={
+            "raw_text": (
+                "Contract ID: MSA-2026-09 | Party A: Acme Corp | Party B: Helios AI\n"
+                "Effective Date: 15/03/2026 | Term Months: 24 mos\n"
+                "Annual Value: $48,O00.00 | Auto Renewal: yes"
+            )
+        },
+    )
+    assert contract_res.status_code == 200
+    body = contract_res.json()
+    assert body["success"] is True
+    assert body["recovered_via_retry"] is True
+    assert body["data"]["annual_value_usd"] == 48000.0
