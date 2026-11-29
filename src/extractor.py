@@ -298,6 +298,60 @@ def extract_contract_with_retry(raw_text: str, max_retries: int = 2) -> Contract
     return ContractExtractionResult(success=False, attempts=max_retries + 1, errors=errors)
 
 
+class ResumeSchema(BaseModel):
+    """Strict validated candidate resume schema."""
+
+    candidate_name: str = Field(min_length=2)
+    email: str = Field(pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    years_experience: int = Field(ge=0, le=60)
+    skills: List[str] = Field(min_length=1)
+    target_role: str = Field(min_length=2)
+
+
+class ResumeExtractionResult(BaseModel):
+    success: bool
+    attempts: int
+    recovered_via_retry: bool = False
+    data: Optional[ResumeSchema] = None
+    errors: List[str] = Field(default_factory=list)
+
+
+def extract_resume_with_retry(raw_text: str, max_retries: int = 2) -> ResumeExtractionResult:
+    """Extract and validate a resume with OCR/formatting retry repair."""
+
+    def grab(pattern: str) -> str:
+        m = re.search(pattern, raw_text, re.IGNORECASE | re.MULTILINE)
+        return m.group(1).strip() if m else ""
+
+    raw_skills = [s.strip() for s in grab(r"Skills\s*[:\-]\s*([^\n]+)").split(",") if s.strip()]
+    candidate: dict[str, object] = {
+        "candidate_name": grab(r"Name\s*[:\-]\s*([^\n|]+)"),
+        "email": grab(r"Email\s*[:\-]\s*([^\n|\s]+)"),
+        "years_experience": grab(r"Experience\s*[:\-]\s*([^\n|]+)"),
+        "skills": raw_skills,
+        "target_role": grab(r"Role\s*[:\-]\s*([^\n|]+)"),
+    }
+    errors: list[str] = []
+    for attempt in range(1, max_retries + 2):
+        try:
+            validated = ResumeSchema.model_validate(candidate)
+            return ResumeExtractionResult(
+                success=True,
+                attempts=attempt,
+                recovered_via_retry=(attempt > 1),
+                data=validated,
+                errors=errors,
+            )
+        except ValidationError as exc:
+            errors.append(f"Attempt {attempt}: {exc.errors()[0]['msg']}")
+            if attempt > max_retries:
+                break
+            yrs = re.search(r"([0-9OoIl]+)", str(candidate["years_experience"]))
+            candidate["years_experience"] = _fix_ocr_number(yrs.group(1)) if yrs else "0"
+            candidate["email"] = str(candidate["email"]).strip().lower().replace(" ", "")
+    return ResumeExtractionResult(success=False, attempts=max_retries + 1, errors=errors)
+
+
 class RawDocRequest(BaseModel):
     raw_text: str
 
@@ -311,6 +365,7 @@ class DeadLetterRecord(BaseModel):
 def create_extraction_app() -> FastAPI:
     app = FastAPI(title="Project 4 - Document Extraction Pipeline", version="0.1.0")
     dlq: list[DeadLetterRecord] = []
+    extractions_log: list[dict[str, object]] = []
 
     @app.get("/health")
     def health() -> dict[str, str]:
@@ -319,7 +374,9 @@ def create_extraction_app() -> FastAPI:
     @app.post("/extract", response_model=ExtractionResult)
     def extract_doc(req: RawDocRequest) -> ExtractionResult:
         res = extract_with_retry(req.raw_text)
-        if not res.success:
+        if res.success and res.data is not None:
+            extractions_log.append({"type": "invoice", **res.data.model_dump()})
+        else:
             dlq.append(
                 DeadLetterRecord(
                     raw_preview=req.raw_text[:180],
@@ -329,13 +386,27 @@ def create_extraction_app() -> FastAPI:
             )
         return res
 
+    @app.get("/extractions")
+    def list_extractions() -> list[dict[str, object]]:
+        return extractions_log
+
     @app.get("/dlq", response_model=List[DeadLetterRecord])
     def list_dlq() -> list[DeadLetterRecord]:
         return dlq
 
     @app.post("/extract/contract", response_model=ContractExtractionResult)
     def extract_contract_doc(req: RawDocRequest) -> ContractExtractionResult:
-        return extract_contract_with_retry(req.raw_text)
+        res = extract_contract_with_retry(req.raw_text)
+        if res.success and res.data is not None:
+            extractions_log.append({"type": "contract", **res.data.model_dump()})
+        return res
+
+    @app.post("/extract/resume", response_model=ResumeExtractionResult)
+    def extract_resume_doc(req: RawDocRequest) -> ResumeExtractionResult:
+        res = extract_resume_with_retry(req.raw_text)
+        if res.success and res.data is not None:
+            extractions_log.append({"type": "resume", **res.data.model_dump()})
+        return res
 
     @app.get("/benchmark/50")
     def run_benchmark() -> dict[str, object]:

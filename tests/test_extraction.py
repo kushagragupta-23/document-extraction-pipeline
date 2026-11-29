@@ -47,3 +47,21 @@ def test_extract_endpoint() -> None:
     assert body["success"] is True
     assert body["recovered_via_retry"] is True
     assert body["data"]["annual_value_usd"] == 48000.0
+
+    resume_res = client.post(
+        "/extract/resume",
+        json={
+            "raw_text": (
+                "Name: Kushagra Gupta\n"
+                "Email: Kushagra@Example.COM\n"
+                "Experience: 3 yrs\n"
+                "Skills: Python, FastAPI, LangGraph, RAG\n"
+                "Role: AI Engineer"
+            )
+        },
+    )
+    assert resume_res.status_code == 200
+    r_body = resume_res.json()
+    assert r_body["success"] is True
+    assert r_body["data"]["years_experience"] == 3
+    assert len(client.get("/extractions").json()) == 2
