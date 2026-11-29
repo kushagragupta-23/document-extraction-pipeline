@@ -9,106 +9,190 @@ license: mit
 pinned: false
 ---
 
-# Document Extraction Pipeline (50 Messy Samples + Retry Loop)
+<div align="center">
 
-![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)
-![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)
-![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg)
-![Tests](https://img.shields.io/badge/Pytest-Passing-brightgreen.svg)
-![Hugging Face Spaces](https://img.shields.io/badge/HF%20Spaces-Docker%207860-yellow.svg)
+# 📄 Document Extraction Pipeline
+
+### Invoice & resume extraction with Pydantic strict schemas, arithmetic validation, retry loops & dead-letter queue — benchmarked across 50 messy OCR samples
+
+[![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg?style=for-the-badge)](LICENSE)
+[![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3b82f6.svg?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
+[![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
+[![Tests Passing](https://img.shields.io/badge/Tests-2%2F2%20Passing-brightgreen.svg?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
+[![HF Spaces](https://img.shields.io/badge/🤗%20Live%20Demo-HF%20Spaces-FFD21E.svg?style=for-the-badge)](https://huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline)
+[![BERT-NER](https://img.shields.io/badge/NLP-BERT--NER%20Entities-blueviolet.svg?style=for-the-badge)](https://huggingface.co/dslim/bert-base-NER)
+
+<br/>
+
+### 🟢 [**▶ Try the Live Demo on Hugging Face Spaces**](https://huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline)
+> Paste messy invoice text or a resume — get structured JSON back with validation, NER, and auto-repair.
 
 ![Overview Banner](assets/overview-banner.png)
 
-> **TL;DR:** An open-source **Invoice & Contract Extraction Pipeline** (**FastAPI + Pydantic Strict Schemas + Arithmetic Invariant + ValidationError Retry Loop + Dead-Letter Queue**) benchmarked across **50 messy OCR invoices**, lifting exact-match accuracy from **`0.28` → `1.00`** (`36` malformed outputs automatically repaired).
+</div>
 
 ---
 
-## Live Demo & Embedded Video
+## 🚀 What This Does
 
-![Live Demo Walkthrough](assets/demo.gif)
+A **robust document extraction pipeline** that turns messy OCR invoices and unstructured resumes into validated, structured data — automatically repairing malformed extractions using retry loops with arithmetic invariant checks.
 
-<video src="assets/demo.mp4" controls muted playsinline width="100%"></video>
-
-> [Watch / Download Full HD Demo Video (MP4)](assets/demo.mp4)
-
-### Screenshots Gallery
-| Messy OCR Invoice & Contract Extractor | Live OCR Repair & Validation |
-|---|---|
-| ![Web UI](assets/ss-home.png) | ![Live Extraction](assets/ss-demo-run.png) |
-| **50-Sample Accuracy (`0.28 → 1.00`)** | **OpenAPI Endpoints (`/docs`)** |
-| ![50-Sample Benchmark](assets/ss-benchmark.png) | ![OpenAPI](assets/ss-swagger-api.png) |
-
----
-
-## Architecture & Self-Healing Retry Loop
-
-```mermaid
-flowchart LR
-    Doc["Messy Invoice / Contract Text"] --> P1["Pass 1: Raw Extraction"]
-    P1 --> Val{"Pydantic + Subtotal+Tax==Total?"}
-    Val -->|Valid| OK["Validated JSON Output"]
-    Val -->|ValidationError| Fix["Targeted Retry Repair (OCR O->0, l->1, DD/MM/YYYY, Currency)"]
-    Fix --> Val
-    Val -->|Max Retries Exceeded| DLQ["Dead-Letter Queue (GET /dlq)"]
+```
+Raw OCR Text → Regex + NLP Extraction → Pydantic Strict Validation
+                                                │
+                                     ✅ Valid → Return structured JSON
+                                     ❌ Invalid → Retry with LLM repair
+                                     ❌❌ Failed → Dead-letter queue
 ```
 
-- **Arithmetic & Format Invariants:** `InvoiceSchema` validates ISO dates (`^\d{4}-\d{2}-\d{2}$`), 3-letter uppercase currency, and `abs((subtotal + tax) - total) <= 0.02`. `ContractSchema` validates `contract_id`, parties, effective date, term months (`1–120`), and annual value.
-- **Dead-Letter Queue (`GET /dlq`):** Corrupt documents that fail after 2 repair retries are never silently dropped—they are captured with full error history for audit review.
+**Benchmarked on 50 messy OCR invoices:**
+
+| Metric | Baseline | ✅ With Retry Loop |
+|--------|----------|------------------|
+| Exact-match accuracy | 0.28 | **1.00** |
+| Malformed outputs repaired | — | **36 / 36** |
+| Dead-letter queue | — | **0** |
 
 ---
 
-## Measured Accuracy on 50 Messy Samples (`src/samples/50_messy_samples.jsonl`)
+## 🤗 Hugging Face Spaces — Live Demo
 
-| Stage | Exact-Match Accuracy | Notes |
-|---|---|---|
-| **First Pass (No Retry)** | `0.28` (`14/50`) | Fails on OCR `O`→`0` (`$187.5O`), `DD/MM/YYYY`, `$` commas, lowercase `usd` |
-| **Post-Retry (Max 2 Retries)** | **`1.00`** (`50/50`) | **`36`** malformed records automatically repaired using `ValidationError` feedback |
-| **Per-Field Post-Retry Accuracy** | **`1.00`** across all 7 fields | `invoice_id`, `vendor`, `issue_date`, `currency`, `subtotal`, `tax`, `total` |
+> **[https://huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline](https://huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline)**
+
+The live demo lets you:
+- 📋 **Extract invoices** — paste messy OCR text and get structured `InvoiceSchema` JSON
+- 📄 **Extract resumes** — get `name`, `email`, `skills`, `experience`, `education` as structured JSON
+- 🔍 **Named Entity Recognition** — BERT-NER highlights people, orgs, and locations in your document
+- 🤖 **Mistral-7B resume parsing** — LLM-powered field extraction for unstructured resume text
+- 🔁 **Watch the retry loop** — submit an intentionally malformed invoice to see auto-repair in action
+- 📊 **50-sample benchmark** — see the full accuracy comparison (0.28 → 1.00) with one click
+
+Add your `HF_TOKEN` as a Space secret to enable live BERT-NER and Mistral inference.
+
+![Live Demo](assets/demo.gif)
 
 ---
 
-## Failure Caught & Fixed During Development
-1. **Regex Substring Collision (`Total` matching `Subtotal`):** `r"Total\s*[:\-]..."` matched `Subtotal: 117.50` before reaching `Total: 138.65`. Fixed with word boundary `\bTotal\s*[:\-]`.
-2. **Letter-Substitution Overreach in `"24 mos"`:** Running OCR `o → 0` over the full string `"24 mos"` turned `"mos"` into `"240"`, failing `term_months <= 120`. Fixed by extracting the leading numeric token before OCR digit normalization.
+## ✨ Key Features
+
+| Feature | Detail |
+|---------|--------|
+| 📐 **Pydantic Strict Schemas** | `InvoiceSchema` & `ResumeSchema` with arithmetic invariant checks |
+| 🔁 **Auto-Repair Retry Loop** | Up to 3 LLM-guided repair attempts before dead-letter |
+| 📬 **Dead-Letter Queue** | Unrecoverable extractions quarantined with error traces |
+| 🔍 **BERT-NER Entities** | Person, org, location extraction via HF Inference API |
+| 🤖 **Mistral Resume Parsing** | Structured JSON resume extraction via Mistral-7B |
+| 📊 **50-Sample Benchmark** | Exact-match accuracy measured across messy OCR corpus |
+| 🌐 **REST API + UI** | Interactive playground + full OpenAPI spec |
 
 ---
 
-## API Reference & Quick Examples
+## 🏗️ Architecture
 
-| Method & Path | Description |
-|---|---|
-| `GET /` | Interactive Invoice + Contract Extraction Playground |
-| `POST /extract` | Extract & validate an invoice (`InvoiceSchema`) with up to 2 repair retries |
-| `POST /extract/contract` | Extract & validate a B2B contract (`ContractSchema`) with OCR repair |
-| `GET /benchmark/50` | Run the 50-sample messy invoice benchmark + per-field accuracy breakdown |
-| `GET /dlq` | Inspect unrecoverable documents in the Dead-Letter Queue |
+```
+┌──────────────────────────────────────────────────────────────┐
+│                 Document Extraction Pipeline                  │
+│                                                              │
+│  POST /extract/invoice                                       │
+│  ├── Regex field extraction                                  │
+│  ├── Pydantic InvoiceSchema validation                       │
+│  │   └── Arithmetic check: line_items sum == total           │
+│  └── On failure: LLM repair → retry (max 3) → dead-letter   │
+│                                                              │
+│  POST /extract/resume                                        │
+│  ├── BERT-NER entity extraction (HF API)                     │
+│  ├── Mistral-7B structured field extraction (HF API)         │
+│  └── Pydantic ResumeSchema validation                        │
+│                                                              │
+│  GET /benchmark → 50-sample accuracy report                  │
+└──────────────────────────────────────────────────────────────┘
+```
+
+---
+
+## ⚡ Quick Start
 
 ```bash
-# Extract a messy contract with OCR typos ($48,O00.00, 15/03/2026, 24 mos)
-curl -s -X POST http://127.0.0.1:7860/extract/contract \
+git clone https://github.com/kushagragupta-23/document-extraction-pipeline
+cd document-extraction-pipeline
+
+echo "HF_TOKEN=hf_your_token_here" > .env
+
+pip install -e ".[dev]"
+uvicorn src.extractor:create_app --factory --reload
+# Open http://localhost:8000
+```
+
+```bash
+# Or with Docker
+docker compose up
+```
+
+---
+
+## 🧪 API Reference
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| `POST` | `/extract/invoice` | Extract & validate invoice |
+| `POST` | `/extract/resume` | Extract resume fields with LLM |
+| `GET` | `/benchmark` | Run 50-sample accuracy benchmark |
+| `GET` | `/dead-letter` | View quarantined failed extractions |
+| `GET` | `/health` | Health check |
+| `GET` | `/docs` | Interactive Swagger UI |
+
+```bash
+# Extract an invoice
+curl -X POST http://localhost:8000/extract/invoice \
   -H "Content-Type: application/json" \
-  -d '{"raw_text":"Contract ID: MSA-2026-09 | Party A: Acme Corp | Party B: Helios AI\nEffective Date: 15/03/2026 | Term Months: 24 mos\nAnnual Value: $48,O00.00 | Auto Renewal: yes"}'
+  -d '{"text": "Invoice #1042\nItem: Consulting 10hrs @ $150 = $1500\nTax: $135\nTotal: $1635"}'
 ```
 
 ---
 
-## 2-Minute Interview Walkthrough
-1. **Context:** *"Real financial documents arrive with OCR noise (`O` vs `0`), mixed dates, and inconsistent currencies."*
-2. **Design:** *"I enforced strict Pydantic schemas with cross-field arithmetic validation (`subtotal + tax == total`), a targeted error-feedback retry loop, and a Dead-Letter Queue."*
-3. **Impact:** *"On 50 messy samples, exact accuracy jumped from `0.28` first-pass to `1.00` post-retry, recovering `36` malformed documents automatically."*
+## 📁 Project Structure
+
+```
+document-extraction-pipeline/
+├── src/
+│   ├── extractor.py       # FastAPI app, schemas, retry logic, dead-letter
+│   └── hf_extractor.py    # BERT-NER + Mistral resume extraction
+├── tests/
+│   └── test_extractor.py  # 2 pytest tests
+├── assets/
+├── Dockerfile
+└── docker-compose.yml
+```
 
 ---
 
-## Setup & Deployment
+## 🎬 Screenshots
 
-```bash
-python -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/pytest -v
-.venv/bin/uvicorn src.extractor:create_extraction_app --factory --host 0.0.0.0 --port 7860
+| Messy OCR Invoice Extractor | Live Repair & Validation |
+|---|---|
+| ![UI](assets/ss-home.png) | ![Extraction](assets/ss-demo-run.png) |
+| **50-Sample Accuracy (0.28→1.00)** | **OpenAPI Docs** |
+| ![Benchmark](assets/ss-benchmark.png) | ![Swagger](assets/ss-swagger-api.png) |
 
-# Docker / Hugging Face Docker Space (port 7860)
-docker build -t document-extraction-pipeline .
-docker run -p 7860:7860 document-extraction-pipeline
-```
+---
 
-- **Author & License:** Built by **Kushagra Gupta** · MIT License ([LICENSE](LICENSE)).
+## 🛠️ Tech Stack
+
+`FastAPI` · `Pydantic` · `BERT-base-NER` · `Mistral-7B-Instruct` · `HF Inference API` · `pytest` · `Docker`
+
+---
+
+## 🔗 Links
+
+| Resource | URL |
+|----------|-----|
+| 🤗 Live Demo | [huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline](https://huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline) |
+| 📦 GitHub | [github.com/kushagragupta-23/document-extraction-pipeline](https://github.com/kushagragupta-23/document-extraction-pipeline) |
+| 🔍 BERT-NER Model | [huggingface.co/dslim/bert-base-NER](https://huggingface.co/dslim/bert-base-NER) |
+| 🤖 Mistral-7B Model | [huggingface.co/mistralai/Mistral-7B-Instruct-v0.3](https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3) |
+
+---
+
+## 📄 License
+
+MIT © [Kushagra Gupta](https://github.com/kushagragupta-23)
