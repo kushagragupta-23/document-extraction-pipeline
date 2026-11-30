@@ -28,7 +28,7 @@ pinned: false
 ### 🟢 [**▶ Try the Live Demo on Hugging Face Spaces**](https://huggingface.co/spaces/kushagragupta1998/document-extraction-pipeline)
 > Paste messy invoice text or a resume — get structured JSON back with validation, NER, and auto-repair.
 
-![Overview Banner](assets/overview-banner.png)
+![Updated UI console](assets/ui-console.png)
 
 </div>
 
@@ -171,7 +171,7 @@ document-extraction-pipeline/
 
 | Messy OCR Invoice Extractor | Live Repair & Validation |
 |---|---|
-| ![UI](assets/ss-home.png) | ![Extraction](assets/ss-demo-run.png) |
+| ![UI](assets/ui-console.png) | ![Extraction](assets/ss-demo-run.png) |
 | **50-Sample Accuracy (0.28→1.00)** | **OpenAPI Docs** |
 | ![Benchmark](assets/ss-benchmark.png) | ![Swagger](assets/ss-swagger-api.png) |
 
