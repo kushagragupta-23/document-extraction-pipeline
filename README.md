@@ -15,16 +15,17 @@ pinned: false
 
 ### Invoice & resume extraction with Pydantic strict schemas, arithmetic validation, retry loops & dead-letter queue — benchmarked across 50 messy OCR samples
 
+[![CI](https://github.com/kushagragupta-23/document-extraction-pipeline/actions/workflows/ci.yml/badge.svg)](https://github.com/kushagragupta-23/document-extraction-pipeline/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-22c55e.svg?style=for-the-badge)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3b82f6.svg?style=for-the-badge&logo=python&logoColor=white)](https://python.org)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115%2B-009688.svg?style=for-the-badge&logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com)
 [![Tests Passing](https://img.shields.io/badge/Tests-2%2F2%20Passing-brightgreen.svg?style=for-the-badge&logo=pytest&logoColor=white)](tests/)
-[![HF Spaces](https://img.shields.io/badge/🤗%20Live%20Demo-HF%20Spaces-FFD21E.svg?style=for-the-badge)](https://huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline)
+[![HF Spaces](https://img.shields.io/badge/🤗%20Live%20Demo-HF%20Spaces-FFD21E.svg?style=for-the-badge)](https://huggingface.co/spaces/kushagragupta1998/document-extraction-pipeline)
 [![BERT-NER](https://img.shields.io/badge/NLP-BERT--NER%20Entities-blueviolet.svg?style=for-the-badge)](https://huggingface.co/dslim/bert-base-NER)
 
 <br/>
 
-### 🟢 [**▶ Try the Live Demo on Hugging Face Spaces**](https://huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline)
+### 🟢 [**▶ Try the Live Demo on Hugging Face Spaces**](https://huggingface.co/spaces/kushagragupta1998/document-extraction-pipeline)
 > Paste messy invoice text or a resume — get structured JSON back with validation, NER, and auto-repair.
 
 ![Overview Banner](assets/overview-banner.png)
@@ -57,7 +58,7 @@ Raw OCR Text → Regex + NLP Extraction → Pydantic Strict Validation
 
 ## 🤗 Hugging Face Spaces — Live Demo
 
-> **[https://huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline](https://huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline)**
+> **[https://huggingface.co/spaces/kushagragupta1998/document-extraction-pipeline](https://huggingface.co/spaces/kushagragupta1998/document-extraction-pipeline)**
 
 The live demo lets you:
 - 📋 **Extract invoices** — paste messy OCR text and get structured `InvoiceSchema` JSON
@@ -176,6 +177,29 @@ document-extraction-pipeline/
 
 ---
 
+
+---
+
+## 🧠 Engineering Decisions & Trade-offs (Systems Deep Dive)
+
+| Decision | Chosen Architecture | Alternative Considered | Why & Trade-off |
+|---|---|---|---|
+| **Data Validation** | **Pydantic Strict Schemas + Arithmetic Invariant** | Unvalidated JSON output from LLM | LLMs frequently produce line items whose sum does not equal the stated total. Arithmetic invariants guarantee accounting consistency. |
+| **Error Recovery** | **Self-healing retry loop with feedback** | Drop on first validation error | Failing on first try dropped accuracy to 0.28 on messy OCR documents. Feeding validation error messages back into repair prompt lifts accuracy to 1.00. |
+| **Quarantine** | **Dead-Letter Queue with full error telemetry** | Silent drop or crash | Truly unrecoverable documents are safely quarantined with exact stack traces, preventing pipeline blockages. |
+| **Entity Extraction**| **Hybrid Regex + BERT-NER + Mistral LLM** | Pure regex | Pure regex breaks on varying resume formatting; BERT-NER and Mistral parse unstructured candidate resumes reliably. |
+
+---
+
+## 🎯 2-Minute Interview Walkthrough (Show & Tell)
+
+If you are demonstrating this project in an engineering interview, follow this exact 4-step sequence:
+
+1. **Open the Live Demo**: Navigate to [huggingface.co/spaces/kushagragupta1998/document-extraction-pipeline](https://huggingface.co/spaces/kushagragupta1998/document-extraction-pipeline).
+2. **Test Messy OCR Ingestion**: Paste a noisy OCR snippet with broken spaces and misread characters → observe regex cleanup and structured `InvoiceSchema` output.
+3. **Show Arithmetic Validation**: Submit an invoice with corrupted line items → observe the self-healing retry loop catch the mismatch and recalculate totals.
+4. **Run 50-Sample Benchmark**: Click **"50-Sample Benchmark"** → walk through the evaluation report showing **exact-match accuracy jump from 0.28 → 1.00** across 36 repaired files.
+
 ## 🛠️ Tech Stack
 
 `FastAPI` · `Pydantic` · `BERT-base-NER` · `Mistral-7B-Instruct` · `HF Inference API` · `pytest` · `Docker`
@@ -186,7 +210,7 @@ document-extraction-pipeline/
 
 | Resource | URL |
 |----------|-----|
-| 🤗 Live Demo | [huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline](https://huggingface.co/spaces/kushagragupta-23/document-extraction-pipeline) |
+| 🤗 Live Demo | [huggingface.co/spaces/kushagragupta1998/document-extraction-pipeline](https://huggingface.co/spaces/kushagragupta1998/document-extraction-pipeline) |
 | 📦 GitHub | [github.com/kushagragupta-23/document-extraction-pipeline](https://github.com/kushagragupta-23/document-extraction-pipeline) |
 | 🔍 BERT-NER Model | [huggingface.co/dslim/bert-base-NER](https://huggingface.co/dslim/bert-base-NER) |
 | 🤖 Mistral-7B Model | [huggingface.co/mistralai/Mistral-7B-Instruct-v0.3](https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3) |
