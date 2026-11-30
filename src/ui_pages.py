@@ -100,4 +100,5 @@ $('extract-btn').addEventListener('click', extractDoc); $('benchmark-btn').addEv
         ],
         accent="#a78bfa",
         accent_2="#38bdf8",
+        theme="extract",
     )
